@@ -1,6 +1,39 @@
 {
   "versions": [
     {
+      "version": "1.8.0",
+      "date": "2026-12-14",
+      "headline": "Sửa chữ & ảnh có sẵn trong PDF, chọn mọi phông chữ tiếng Việt",
+      "items": [
+        {
+          "icon": "file-pen-line",
+          "title": "Sửa chữ và ảnh có sẵn trên trang PDF",
+          "text": "Bấm «Sửa chữ & ảnh» (phím E) rồi nhấp vào một dòng chữ để sửa nội dung, phông, cỡ, màu — chữ mới nằm đúng chỗ dòng cũ, giữ nguyên phông gốc nếu máy có cài. Nhấp vào ảnh để thay ảnh khác hoặc xoá ảnh.",
+          "shortcut": "E"
+        },
+        {
+          "icon": "type",
+          "title": "Chọn mọi phông chữ Windows có đủ dấu tiếng Việt",
+          "text": "Hộp chữ, chữ điền, dấu đóng, đầu/chân trang, dấu nước và đánh số trang giờ chọn được hàng trăm phông (Calibri, Segoe UI, Tahoma, các bộ SVN-/UTM…), xem trước kiểu chữ ngay trong danh sách và gõ để tìm nhanh."
+        },
+        {
+          "icon": "layers",
+          "title": "Cập nhật hoặc gỡ đầu/chân trang, dấu nước, nền trang, số Bates",
+          "text": "Nội dung đã đóng lên trang bằng QT PDF Pro giờ sửa lại hoặc gỡ bỏ được mà không ảnh hưởng nội dung gốc. Đánh số Bates liên tục qua nhiều tệp."
+        },
+        {
+          "icon": "files",
+          "title": "Chèn, thay, đảo thứ tự trang và nhãn trang",
+          "text": "Chèn trang lấy từ tệp PDF khác, thay trang bằng trang của tệp khác, đảo ngược thứ tự trang, đặt nhãn trang kiểu i, ii, 1, 2, PL-1… — tất cả có Hoàn tác."
+        },
+        {
+          "icon": "zoom-in",
+          "title": "Chọn thu phóng mặc định khi mở PDF",
+          "text": "Vào ☰ → Cài đặt → «Thu phóng khi mở PDF» (hoặc nhấp chuột phải ô thu phóng) để chọn «Vừa ngang» hoặc «Vừa trang»; app ghi nhớ cho mọi tệp mở sau."
+        }
+      ]
+    },
+    {
       "version": "1.7.0",
       "date": "2026-11-17",
       "headline": "Chỉnh khổ giấy, Import trang PDF & Kéo thả tuỳ chỉnh vị trí khi In",
@@ -120,12 +153,21 @@
       "date": "2026-11-10",
       "headline": "Mở nhiều tệp, chỉ một cửa sổ",
       "items": [
-        {"icon": "files", "title": "Mỗi tệp một tab, chung một cửa sổ",
-         "text": "Chọn nhiều tệp PDF trong thư mục rồi bấm Enter, hoặc mở thêm tệp khi ứng dụng đang chạy: tất cả mở thành tab trong cùng một cửa sổ, giống Foxit Reader."},
-        {"icon": "arrow-up-right", "title": "Cửa sổ tự hiện lên trước",
-         "text": "Ứng dụng đang thu nhỏ cũng tự bật lên và chuyển tới tệp vừa mở."},
-        {"icon": "file-text", "title": "Không mở trùng tệp",
-         "text": "Mở lại một tệp đang mở thì chỉ chuyển sang tab của tệp đó. Bấm biểu tượng ứng dụng khi đang chạy chỉ đưa cửa sổ lên, không mở thêm cửa sổ mới."}
+        {
+          "icon": "files",
+          "title": "Mỗi tệp một tab, chung một cửa sổ",
+          "text": "Chọn nhiều tệp PDF trong thư mục rồi bấm Enter, hoặc mở thêm tệp khi ứng dụng đang chạy: tất cả mở thành tab trong cùng một cửa sổ, giống Foxit Reader."
+        },
+        {
+          "icon": "arrow-up-right",
+          "title": "Cửa sổ tự hiện lên trước",
+          "text": "Ứng dụng đang thu nhỏ cũng tự bật lên và chuyển tới tệp vừa mở."
+        },
+        {
+          "icon": "file-text",
+          "title": "Không mở trùng tệp",
+          "text": "Mở lại một tệp đang mở thì chỉ chuyển sang tab của tệp đó. Bấm biểu tượng ứng dụng khi đang chạy chỉ đưa cửa sổ lên, không mở thêm cửa sổ mới."
+        }
       ]
     },
     {
@@ -133,18 +175,33 @@
       "date": "2026-11-10",
       "headline": "Giao diện gọn hơn, chọn chữ tiện hơn",
       "items": [
-        {"icon": "layout-panel-top", "title": "Giao diện gọn hơn",
-         "text": "Mỗi thẻ chỉ còn những công cụ chính nên trang PDF rộng hơn. Muốn tìm lệnh nào, gõ tên vào ô tìm.",
-         "shortcut": "Ctrl+K"},
-        {"icon": "text-cursor", "title": "Chọn chữ liền nhiều trang",
-         "text": "Kéo chuột từ trang này sang trang khác để chép cả đoạn dài một lần.",
-         "shortcut": "V"},
-        {"icon": "scan-text", "title": "Chọn chữ trên bản scan",
-         "text": "Tệp PDF chụp từ giấy cũng chọn và chép được chữ như tệp thường."},
-        {"icon": "save", "title": "Lưu thành PDF tìm kiếm được",
-         "text": "Một nút để biến bản scan thành tệp có thể tìm chữ và chép chữ về sau."},
-        {"icon": "files", "title": "Mở tệp nhanh hơn",
-         "text": "Tệp nhiều trang mở gần như ngay, và nhấp ảnh thu nhỏ là chuyển đến trang đó liền."}
+        {
+          "icon": "layout-panel-top",
+          "title": "Giao diện gọn hơn",
+          "text": "Mỗi thẻ chỉ còn những công cụ chính nên trang PDF rộng hơn. Muốn tìm lệnh nào, gõ tên vào ô tìm.",
+          "shortcut": "Ctrl+K"
+        },
+        {
+          "icon": "text-cursor",
+          "title": "Chọn chữ liền nhiều trang",
+          "text": "Kéo chuột từ trang này sang trang khác để chép cả đoạn dài một lần.",
+          "shortcut": "V"
+        },
+        {
+          "icon": "scan-text",
+          "title": "Chọn chữ trên bản scan",
+          "text": "Tệp PDF chụp từ giấy cũng chọn và chép được chữ như tệp thường."
+        },
+        {
+          "icon": "save",
+          "title": "Lưu thành PDF tìm kiếm được",
+          "text": "Một nút để biến bản scan thành tệp có thể tìm chữ và chép chữ về sau."
+        },
+        {
+          "icon": "files",
+          "title": "Mở tệp nhanh hơn",
+          "text": "Tệp nhiều trang mở gần như ngay, và nhấp ảnh thu nhỏ là chuyển đến trang đó liền."
+        }
       ]
     }
   ]
