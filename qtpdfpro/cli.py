@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from qtpdfpro import __app_name__, __version__
+from qtpdfpro import cli_content
 from qtpdfpro.core import annotations as annots_mod
 from qtpdfpro.core import compress as compress_mod
 from qtpdfpro.core import page_edit, page_ops, page_stamp, pdf_security
@@ -225,6 +226,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_print_command(sub)
     _add_scan_command(sub)
     _add_office_commands(sub)
+    cli_content.add_content_commands(sub)
     return parser
 
 
@@ -1446,6 +1448,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _run_text(args)
     if args.command in OFFICE_COMMANDS:
         return _run_office_command(args)
+    if args.command in cli_content.CONTENT_COMMANDS:
+        return cli_content.run_content_command(args)
 
     if args.command == "nd30":
         src = Path(args.input_pdf).resolve()

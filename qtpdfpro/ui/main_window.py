@@ -49,7 +49,7 @@ from PySide6.QtWidgets import (
 )
 
 from qtpdfpro import __app_name__, __github_repo__, __version__
-from qtpdfpro.core import fill_sign, page_edit, page_stamp
+from qtpdfpro.core import content_edit, fill_sign, page_edit, page_stamp, stamp_layers
 from qtpdfpro.core.converter import is_admin_document
 from qtpdfpro.core.ocr_layer import CachedOcrEngine
 from qtpdfpro.core.page_ops import parse_page_selection
@@ -65,6 +65,12 @@ from qtpdfpro.ui.annotation_tools import (
 )
 from qtpdfpro.ui.batch_dialog import BatchConvertDialog
 from qtpdfpro.ui.command_palette import SEARCH_IN_DOCUMENT_KEY, CommandPaletteDialog
+from qtpdfpro.ui.content_edit_dialogs import (
+    BatesFilesDialog,
+    InsertPagesDialog,
+    PageLabelsDialog,
+    ReplacePagesDialog,
+)
 from qtpdfpro.ui.convert_dialog import ConvertToDocxDialog
 from qtpdfpro.ui.dialogs import AboutDialog, DocumentInfoDialog, PageTextDialog
 from qtpdfpro.ui.edit_sidebar import EditSidebar
@@ -100,7 +106,8 @@ from qtpdfpro.ui.whats_new_dialog import WhatsNewController
 # Ô ảnh thu nhỏ ở ngăn «Trang» (px logic); số ảnh kết xuất mỗi lượt trước khi trả quyền cho vòng lặp sự kiện
 THUMB_BOX_W, THUMB_BOX_H = 96, 132
 THUMB_BATCH = 4
-POINTER_MODES = ("select", "hand")  # chuột trái trên khung đọc: chọn chữ (V) | bàn tay kéo cuộn (H)
+POINTER_MODES = ("select", "hand")
+OPEN_ZOOM_MODES = ("fit_width", "fit_page")  # thu phóng mặc định khi mở PDF (☰ → Cài đặt → Khi mở PDF)  # chuột trái trên khung đọc: chọn chữ (V) | bàn tay kéo cuộn (H)
 
 # Lệnh mà `QAction` tự mang hành vi (bật/tắt hoặc hành động của bộ cập nhật / trình xem mặc định): bấm / phím tắt
 # không đi qua `run_command`; `run_command(khoá)` (Ctrl+K…) gọi `QAction.trigger()`.
@@ -882,6 +889,50 @@ class PDFDocumentTab(QWidget):
         self._refresh_after_page_edit(cur, f"Đã {op_label.lower()} — Ctrl+Z hoàn tác, Ctrl+S để lưu.")
         return result[0]
 
+    def remove_stamp_layer(self, kind: str) -> int:
+        """Gỡ đầu/chân trang, dấu nước, nền hoặc số Bates do ứng dụng đóng (một bước Hoàn tác)."""
+        label = stamp_layers.LAYER_LABELS[kind]
+        doc = self.annot_controller.session.doc
+        if not stamp_layers.layer_pages(doc, kind):
+            QMessageBox.information(
+                self, f"Gỡ {label}",
+                f"Tài liệu không có {label} nào do QT PDF Pro đóng.\n\n"
+                f"Nội dung đóng bằng phần mềm khác (hoặc bản QT PDF Pro trước v1.8) không gỡ tự động được — "
+                "hãy dùng «Che thông tin» để xoá vùng đó.",
+            )
+            return 0
+        cur = self.viewer.current_page
+        removed: list = [0]
+        self.annot_controller.session.run_doc_operation(
+            f"Gỡ {label}", cur, lambda d: removed.__setitem__(0, stamp_layers.remove_layer_content(d, kind)))
+        self.reader.invalidate_all()
+        self._refresh_after_page_edit(cur, f"Đã gỡ {label} trên {removed[0]} trang — Ctrl+Z hoàn tác.")
+        return removed[0]
+
+    def bates_multiple_files(self) -> None:
+        """Đánh số Bates liên tục qua nhiều tệp PDF (ghi tệp mới, không đổi tài liệu đang mở)."""
+        start = [str(self.reader.path)] if self.reader.path.suffix.lower() == ".pdf" else []
+        dlg = BatesFilesDialog(self, files=start)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        v = dlg.values()
+        files, out_dir = v.pop("files"), v.pop("out_dir")
+        if not files:
+            QMessageBox.warning(self, "Đánh số Bates nhiều tệp", "Chưa chọn tệp PDF nào.")
+            return
+        start_no = v.pop("start")
+        try:
+            if out_dir:
+                Path(out_dir).mkdir(parents=True, exist_ok=True)
+            results = content_edit.bates_files(files, out_dir, start=start_no, **v)
+        except Exception as exc:
+            QMessageBox.warning(self, "Đánh số Bates nhiều tệp", str(exc))
+            return
+        lines = "\n".join(f"• {Path(r.output_path).name} — {r.pages_changed} trang" for r in results)
+        QMessageBox.information(self, "Đánh số Bates nhiều tệp",
+                                f"Đã đánh số {len(results)} tệp:\n{lines}")
+        self.statusMessage.emit(f"Đã đánh số Bates {len(results)} tệp.")
+
     def _on_edit_sidebar_action(self, action_key: str) -> None:
         if not self.reader.is_pdf or self.reader.is_closed:
             return
@@ -956,35 +1007,98 @@ class PDFDocumentTab(QWidget):
                     self.reader.invalidate_pages([cur])
                     msg = "Đã khôi phục khổ trang gốc." if vals.get("reset") else "Đã cắt lề trang."
                     self._refresh_after_page_edit(cur, msg)
-            elif action_key == "header_footer":
+            elif action_key in ("header_footer", "header_footer_update"):
+                update = action_key.endswith("_update")
                 dlg = HeaderFooterDialog(self.reader.page_count, self)
+                if update:
+                    dlg.setWindowTitle("Cập nhật đầu trang & chân trang")
                 self._run_doc_dialog_edit(
-                    "Thêm đầu trang & chân trang",
+                    "Cập nhật đầu trang & chân trang" if update else "Thêm đầu trang & chân trang",
                     dlg,
-                    lambda d, v: page_edit.apply_header_footer_in_doc(d, **v),
+                    lambda d, v: page_edit.apply_header_footer_in_doc(d, replace_existing=update, **v),
                 )
-            elif action_key == "bates_numbering":
+            elif action_key in ("bates_numbering", "bates_update"):
+                update = action_key == "bates_update"
                 dlg = BatesDialog(self.reader.page_count, self)
+                if update:
+                    dlg.setWindowTitle("Cập nhật số Bates")
                 self._run_doc_dialog_edit(
-                    "Đánh số Bates",
+                    "Cập nhật số Bates" if update else "Đánh số Bates",
                     dlg,
-                    lambda d, v: page_edit.apply_bates_in_doc(d, **v),
+                    lambda d, v: page_edit.apply_bates_in_doc(d, replace_existing=update, **v),
                 )
-            elif action_key == "page_background":
+            elif action_key in ("page_background", "background_update"):
+                update = action_key == "background_update"
                 dlg = PageBackgroundDialog(self.reader.page_count, self)
+                if update:
+                    dlg.setWindowTitle("Cập nhật nền trang")
                 self._run_doc_dialog_edit(
-                    "Đặt nền trang",
+                    "Cập nhật nền trang" if update else "Đặt nền trang",
                     dlg,
-                    lambda d, v: page_edit.apply_background_in_doc(d, **v),
+                    lambda d, v: page_edit.apply_background_in_doc(d, replace_existing=update, **v),
                 )
-            elif action_key == "watermark_inplace":
+            elif action_key in ("header_footer_remove", "watermark_remove", "bates_remove", "background_remove"):
+                self.remove_stamp_layer(action_key.rsplit("_", 1)[0])
+            elif action_key == "bates_files":
+                self.bates_multiple_files()
+            elif action_key == "page_insert_file":
+                dlg = InsertPagesDialog(self.reader.page_count, cur + 1, self)
+                if dlg.exec() == QDialog.DialogCode.Accepted:
+                    v = dlg.values()
+                    res: list = [(0, 0)]
+                    self.annot_controller.session.run_doc_operation(
+                        "Chèn trang từ tệp", cur,
+                        lambda d: res.__setitem__(0, content_edit.insert_pages_from_pdf(
+                            d, v["src"], pages_spec=v["pages_spec"], at=v["at"])),
+                    )
+                    first, n = res[0]
+                    self.reader.invalidate_all()
+                    self._refresh_after_page_edit(first, f"Đã chèn {n} trang từ «{Path(v['src']).name}» "
+                                                         f"tại trang {first + 1} — Ctrl+Z hoàn tác.",
+                                                  rebuild_thumbs=True)
+            elif action_key == "page_replace":
+                dlg = ReplacePagesDialog(self.reader.page_count, cur + 1, self)
+                if dlg.exec() == QDialog.DialogCode.Accepted:
+                    v = dlg.values()
+                    count: list = [0]
+                    self.annot_controller.session.run_doc_operation(
+                        "Thay trang", cur,
+                        lambda d: count.__setitem__(0, content_edit.replace_pages(
+                            d, v["target_spec"], v["src"], source_spec=v["source_spec"])),
+                    )
+                    self.reader.invalidate_all()
+                    self._refresh_after_page_edit(cur, f"Đã thay {count[0]} trang — Ctrl+Z hoàn tác.",
+                                                  rebuild_thumbs=True)
+            elif action_key == "page_reverse":
+                if self.reader.page_count < 2:
+                    self.statusMessage.emit("Tài liệu chỉ có một trang.")
+                    return
+                self.annot_controller.session.run_doc_operation(
+                    "Đảo thứ tự trang", cur, lambda d: content_edit.reverse_pages(d))
+                self.reader.invalidate_all()
+                self._refresh_after_page_edit(self.reader.page_count - 1 - cur,
+                                              "Đã đảo ngược thứ tự trang — Ctrl+Z hoàn tác.", rebuild_thumbs=True)
+            elif action_key == "page_labels":
+                doc = self.annot_controller.session.doc
+                dlg = PageLabelsDialog(self.reader.page_count, content_edit.page_label_rules(doc), self)
+                self._run_doc_dialog_edit(
+                    "Đặt nhãn trang", dlg, lambda d, v: content_edit.set_page_labels(d, v["rules"]))
+            elif action_key in ("watermark_inplace", "watermark_update"):
+                update = action_key == "watermark_update"
                 txt, ok = QInputDialog.getText(
-                    self, "Đóng dấu nước vào tài liệu", "Nội dung dấu nước:", text="BẢN SAO"
+                    self, "Cập nhật dấu nước" if update else "Đóng dấu nước vào tài liệu",
+                    "Nội dung dấu nước:", text="BẢN SAO"
                 )
                 if ok and txt.strip():
                     opts = page_stamp.WatermarkOptions(text=txt.strip())
+
+                    def _wm(d) -> None:
+                        if update:
+                            stamp_layers.remove_layer_content(d, "watermark")
+                        page_stamp.apply_watermark(d, opts)
+
                     self.annot_controller.session.run_doc_operation(
-                        "Đóng dấu nước", cur, lambda d: page_stamp.apply_watermark(d, opts)
+                        "Cập nhật dấu nước" if update else "Đóng dấu nước", cur, _wm
                     )
                     self.reader.invalidate_all()
                     self._refresh_after_page_edit(cur, f"Đã đóng dấu nước «{txt.strip()}» — Ctrl+S để lưu.")
@@ -1544,6 +1658,7 @@ class MainWindow(QMainWindow):
         self.pointer_actions: dict[str, QAction] = {m: self.command_actions[f"pointer_{m}"] for m in POINTER_MODES}
         for mode, act in self.pointer_actions.items():
             act.setChecked(self.settings.pointer_mode == mode)
+        self._sync_open_zoom_actions()
 
         # Tên cũ mà code / test khác còn dùng
         ca = self.command_actions
@@ -1692,6 +1807,26 @@ class MainWindow(QMainWindow):
         self.set_pointer_mode(mode)
         if tab is not None:
             tab.viewer.widget().setFocus()
+
+    def _sync_open_zoom_actions(self) -> None:
+        mode = self.settings.default_zoom_mode
+        for key in OPEN_ZOOM_MODES:
+            self.command_actions[f"open_zoom_{key}"].setChecked(mode == key)
+
+    def set_default_open_zoom(self, mode: str) -> None:
+        """Thu phóng mặc định khi mở PDF: `fit_width` (Vừa ngang) hoặc `fit_page` (Vừa trang) — ghi nhớ trong
+        thiết lập; áp luôn cho tài liệu đang xem để thấy ngay."""
+        if mode not in OPEN_ZOOM_MODES:
+            return
+        if self.settings.default_zoom_mode != mode:
+            self.settings.default_zoom_mode = mode
+            self.settings.save()
+        self._sync_open_zoom_actions()
+        tab = self.active_tab()
+        if tab is not None:
+            tab.viewer.set_zoom_mode(mode)
+        name = "Vừa ngang" if mode == "fit_width" else "Vừa trang"
+        self.statusBar().showMessage(f"Từ nay mỗi tệp PDF mở ra sẽ hiển thị «{name}».", 6000)
 
     def set_pointer_mode(self, mode: str) -> None:
         """Chuyển Chọn chữ ↔ Bàn tay ở mọi tab tài liệu và ghi nhớ cho lần mở sau."""
@@ -2006,6 +2141,10 @@ class MainWindow(QMainWindow):
             "extract_pages": lambda: self.action_organize("extract"),
             "page_resize": self.action_page_resize,
             "embed_pdf_pages": self.action_embed_pdf_pages,
+            "insert_pages_file": lambda: on_tab(lambda t: t._on_edit_sidebar_action("page_insert_file")),
+            "replace_pages": lambda: on_tab(lambda t: t._on_edit_sidebar_action("page_replace")),
+            "reverse_pages": lambda: on_tab(lambda t: t._on_edit_sidebar_action("page_reverse")),
+            "page_labels": lambda: on_tab(lambda t: t._on_edit_sidebar_action("page_labels")),
             "scan": self.action_scan,
             "save": self.action_save,
             "save_as": self.action_save_as,
@@ -2023,6 +2162,8 @@ class MainWindow(QMainWindow):
             "zoom_out": lambda: on_tab(lambda t: t.viewer.zoom_out()),
             "fit_width": lambda: on_tab(lambda t: t.viewer.set_zoom_mode("fit_width")),
             "fit_page": lambda: on_tab(lambda t: t.viewer.set_zoom_mode("fit_page")),
+            "open_zoom_fit_width": lambda: self.set_default_open_zoom("fit_width"),
+            "open_zoom_fit_page": lambda: self.set_default_open_zoom("fit_page"),
             "pointer_select": lambda: self.activate_pointer_tool("select"),
             "pointer_hand": lambda: self.activate_pointer_tool("hand"),
             "toggle_sidebar": self.action_toggle_sidebar,

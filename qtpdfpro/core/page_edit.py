@@ -18,6 +18,7 @@ import fitz  # PyMuPDF
 
 from qtpdfpro.core import annotations as an
 from qtpdfpro.core import fill_sign as fs
+from qtpdfpro.core import stamp_layers
 from qtpdfpro.core.page_ops import parse_page_selection
 from qtpdfpro.core.page_stamp import MM, _TextStamps
 
@@ -436,8 +437,11 @@ def apply_header_footer_in_doc(
     margin_mm: float = 12.0,
     skip_first: bool = False,
     pages_spec: str = "",
+    replace_existing: bool = False,
 ) -> int:
-    """Đóng đầu trang && chân trang trực tiếp vào các trang của `doc`."""
+    """Đóng đầu trang && chân trang trực tiếp vào các trang của `doc` (gắn lớp `header_footer` để gỡ / cập nhật).
+
+    `replace_existing=True` (Cập nhật): gỡ đầu / chân trang đã đóng trước đó trên các trang chọn rồi đóng lại."""
     slots: List[Tuple[str, str]] = [
         ("top-left", header_left),
         ("top-center", header_center),
@@ -450,8 +454,11 @@ def apply_header_footer_in_doc(
     if not active:
         raise PageEditError("Hãy nhập ít nhất một nội dung cho Đầu trang hoặc Chân trang.")
     targets = parse_page_selection(pages_spec, doc.page_count)
+    if replace_existing:
+        stamp_layers.remove_layer_content(doc, "header_footer", targets)
     total = doc.page_count
     stamps = _TextStamps(font_family, False, font_size, color, 1.0)
+    oc = stamp_layers.layer_ocg(doc, "header_footer")
     applied = 0
     try:
         placed_jobs = []
@@ -480,7 +487,7 @@ def apply_header_footer_in_doc(
                 else r.width / 2.0
             )
             cy = max(margin + hh, hh + 4) if pos.startswith("top") else min(r.height - margin - hh, r.height - hh - 4)
-            stamps.place(page, lbl, fitz.Point(cx, cy), angle=0.0, behind=False)
+            stamps.place(page, lbl, fitz.Point(cx, cy), angle=0.0, behind=False, oc=oc)
             seen_pages.add(pno)
         applied = len(seen_pages)
     finally:
@@ -500,11 +507,15 @@ def apply_bates_in_doc(
     color: str = "#111827",
     margin_mm: float = 10.0,
     pages_spec: str = "",
+    replace_existing: bool = False,
 ) -> int:
-    """Đánh số Bates tuần tự trên các trang của `doc`."""
+    """Đánh số Bates tuần tự trên các trang của `doc` (lớp `bates`; `replace_existing` = gỡ số cũ trước)."""
     targets = parse_page_selection(pages_spec, doc.page_count)
+    if replace_existing:
+        stamp_layers.remove_layer_content(doc, "bates", targets)
     d = max(1, min(12, int(digits)))
     stamps = _TextStamps("sans", True, font_size, color, 1.0)
+    oc = stamp_layers.layer_ocg(doc, "bates")
     try:
         items = []
         num = int(start)
@@ -529,7 +540,7 @@ def apply_bates_in_doc(
                 else r.width / 2.0
             )
             cy = max(margin + hh, hh + 4) if position.startswith("top") else min(r.height - margin - hh, r.height - hh - 4)
-            stamps.place(page, lbl, fitz.Point(cx, cy), angle=0.0, behind=False)
+            stamps.place(page, lbl, fitz.Point(cx, cy), angle=0.0, behind=False, oc=oc)
         return len(items)
     finally:
         stamps.close()
@@ -542,22 +553,47 @@ def apply_background_in_doc(
     image_bytes: Optional[bytes] = None,
     opacity: float = 1.0,
     pages_spec: str = "",
+    replace_existing: bool = False,
 ) -> int:
-    """Thêm màu nền hoặc ảnh nền phía sau nội dung (`overlay=False`) trên các trang chọn."""
+    """Thêm màu nền hoặc ảnh nền phía sau nội dung trên các trang chọn (lớp `background`).
+
+    Nền dựng trên trang tạm cùng kích thước rồi đặt dưới nội dung bằng `show_pdf_page(overlay=False)` → một Form
+    XObject gắn OCG, gỡ / cập nhật được. `replace_existing=True` gỡ nền cũ của các trang chọn trước khi đặt."""
     if not color and not image_bytes:
         raise PageEditError("Hãy chọn màu nền hoặc tệp ảnh nền.")
     targets = parse_page_selection(pages_spec, doc.page_count)
+    if replace_existing:
+        stamp_layers.remove_layer_content(doc, "background", targets)
     op = max(0.05, min(1.0, float(opacity)))
     rgb = an.parse_color(color) if color else None
-    for pno in targets:
-        page = _check_page(doc, pno)
-        if image_bytes:
-            page.insert_image(page.rect, stream=image_bytes, keep_proportion=False, overlay=False)
-        if rgb is not None:
-            shape = page.new_shape()
-            shape.draw_rect(page.rect)
-            shape.finish(color=None, fill=rgb, fill_opacity=op, width=0)
-            shape.commit(overlay=False)
+    oc = stamp_layers.layer_ocg(doc, "background")
+    tmp = fitz.open()
+    cache: Dict[Tuple[float, float], int] = {}
+    try:
+        # Dựng đủ trang nền trước (thêm trang vào nguồn sau lần `show_pdf_page` đầu làm hỏng bảng ghép của MuPDF)
+        for pno in targets:
+            r = _check_page(doc, pno).rect  # khung hiển thị (đã xoay)
+            key = (round(r.width, 2), round(r.height, 2))
+            if key not in cache:
+                bg = tmp.new_page(width=r.width, height=r.height)
+                if rgb is not None:
+                    shape = bg.new_shape()
+                    shape.draw_rect(bg.rect)
+                    shape.finish(color=None, fill=rgb, fill_opacity=op, width=0)
+                    shape.commit()
+                if image_bytes:
+                    bg.insert_image(bg.rect, stream=image_bytes, keep_proportion=False)
+                cache[key] = bg.number
+        for pno in targets:
+            page = doc[pno]
+            r = page.rect
+            key = (round(r.width, 2), round(r.height, 2))
+            page.show_pdf_page(
+                r * page.derotation_matrix, tmp, cache[key], overlay=False, rotate=page.rotation,
+                keep_proportion=False, oc=oc,
+            )
+    finally:
+        tmp.close()
     return len(targets)
 
 

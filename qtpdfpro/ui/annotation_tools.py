@@ -20,6 +20,7 @@ from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, S
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QCursor,
     QIcon,
     QKeyEvent,
     QKeySequence,
@@ -47,6 +48,7 @@ from PySide6.QtWidgets import (
     QLayoutItem,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QSlider,
@@ -55,6 +57,7 @@ from PySide6.QtWidgets import (
 )
 
 from qtpdfpro.core import annotations as an
+from qtpdfpro.core import content_edit as ce
 from qtpdfpro.core import fill_sign as fs
 from qtpdfpro.core import page_edit as pe
 from qtpdfpro.core.edit_session import EditSession
@@ -71,7 +74,7 @@ FILL_SIGN_TOOLS = ("fill_sign", "fill_initials")
 FILL_TOOLS = FILL_TEXT_TOOLS + tuple(FILL_MARK_TOOLS) + FILL_SIGN_TOOLS
 CREATE_TOOLS = MARKUP_TOOLS + INK_TOOLS + SHAPE_TOOLS + ("text", "image", "redact", "note", "stamp") + FILL_TOOLS
 TEXT_COLOR_TOOLS = ("text",) + FILL_TEXT_TOOLS  # màu chọn trên thanh = màu chữ
-STYLELESS_TOOLS = ("pan", "eraser", "crop", "link")  # không có hàng kiểu dáng ("select" hiện nút khi chọn ảnh)
+STYLELESS_TOOLS = ("pan", "eraser", "crop", "link", "edit_content")  # không có hàng kiểu dáng ("select" hiện nút khi chọn ảnh)
 
 
 @dataclass(frozen=True)
@@ -103,6 +106,8 @@ TOOL_DEFS: List[ToolDef] = [
     ToolDef("text", "T", "Hộp chữ", "T", "Nhấp (hoặc kéo để đặt độ rộng) rồi nhập nội dung hộp chữ."),
     ToolDef("image", "🖼", "Chèn ảnh", "I",
             "Chọn ảnh rồi nhấp hoặc kéo khung để đặt lên trang (kéo di chuyển, xoay/lật khi đang chọn)."),
+    ToolDef("edit_content", "✎", "Sửa chữ & ảnh có sẵn", "E",
+            "Nhấp vào dòng chữ của trang để sửa nội dung · nhấp vào ảnh để thay hoặc xoá ảnh."),
     ToolDef("crop", "✂", "Cắt trang", "C", "Kéo chọn vùng cần giữ lại trên trang để cắt lề."),
     ToolDef("link", "🔗", "Thêm liên kết", "J",
             "Nhấp hoặc kéo khung để chèn liên kết URL hoặc nhảy tới trang đích."),
@@ -151,6 +156,7 @@ _CURSORS = {
     "pan": Qt.CursorShape.OpenHandCursor,
     "select": Qt.CursorShape.ArrowCursor,
     "eraser": Qt.CursorShape.PointingHandCursor,
+    "edit_content": Qt.CursorShape.PointingHandCursor,
     **{k: Qt.CursorShape.IBeamCursor for k in MARKUP_TOOLS},
 }
 
@@ -238,6 +244,8 @@ class AnnotationController(QObject):
         self._library: Optional[fs.SignatureLibrary] = None
         self._fill_hover: Optional[Tuple[int, fitz.Rect, str]] = None  # (trang, khung xem trước, kiểu)
         self._pending_sign: Optional[Tuple[int, fitz.Point, Optional[fitz.Rect], bool]] = None
+        # Sửa chữ & ảnh có sẵn: khung dòng chữ / ảnh dưới con trỏ (trang, khung, "text" | "image")
+        self._content_hover: Optional[Tuple[int, fitz.Rect, str]] = None
 
     # ─── Trạng thái công cụ & kiểu dáng ───────────────────────────────────
 
@@ -260,6 +268,7 @@ class AnnotationController(QObject):
         self._drag = None
         self._hover = None
         self._fill_hover = None
+        self._content_hover = None
         if key not in ("select",):
             self._set_selected(None)
         self.toolChanged.emit(key)
@@ -644,6 +653,9 @@ class AnnotationController(QObject):
                 )
                 self._set_selected((page_index, xref))
                 self._done(page_index, "Đã chèn hình ảnh.")
+            elif tool == "edit_content":
+                if moved < 4:
+                    self.edit_content_at(viewer, page_index, end)
             elif tool == "crop":
                 rect = fitz.Rect(d.start, end).normalize()
                 if moved < 8 or rect.width < 12 or rect.height < 12:
@@ -768,6 +780,13 @@ class AnnotationController(QObject):
                     self._paint_resize_handles(painter, wr)
                 if resizing:
                     self._paint_size_badge(painter, wr, r)
+        ch = self._content_hover
+        if ch is not None and ch[0] == page_index and self._tool == "edit_content":
+            wr = viewer.page_rect_to_widget(page_index, ch[1], t).adjusted(-2, -2, 2, 2)
+            color = "#7C3AED" if ch[2] == "image" else "#2563EB"
+            painter.setPen(QPen(_qcolor(color, 230), 1.4, Qt.PenStyle.DashLine))
+            painter.setBrush(QBrush(_qcolor(color, 24)))
+            painter.drawRect(wr)
         fh = self._fill_hover
         if fh is not None and fh[0] == page_index and self._drag is None:
             wr = viewer.page_rect_to_widget(page_index, fh[1], t)
@@ -854,6 +873,70 @@ class AnnotationController(QObject):
         right = QPointF(b.x() - size * math.cos(ang + 0.45), b.y() - size * math.sin(ang + 0.45))
         painter.setBrush(QBrush(color))
         painter.drawPolygon(QPolygonF([b, left, right]))
+
+    # ─── Sửa chữ & ảnh có sẵn ─────────────────────────────────────────────
+
+    def _content_target(self, page_index: int, pt: fitz.Point):
+        """(trang, khung, kiểu, đối tượng) của dòng chữ / ảnh dưới điểm `pt` (trang chưa xoay), ưu tiên chữ."""
+        page = self.session.doc[page_index]
+        line = ce.text_line_at(page, pt)
+        if line is not None:
+            return page_index, line.bbox, "text", line
+        img = ce.image_at(page, pt)
+        if img is not None:
+            return page_index, img.rect, "image", img
+        return None
+
+    def _run_content_op(self, page_index: int, label: str, fn) -> bool:
+        try:
+            self.session.run_doc_operation(label, page_index, fn)
+        except (ce.ContentEditError, pe.PageEditError, ValueError) as exc:
+            self.message.emit(str(exc))
+            return False
+        self._content_hover = None
+        self.reader.invalidate_all()
+        self.docStructureChanged.emit()
+        self._done(page_index, f"Đã {label[0].lower()}{label[1:]}.")
+        return True
+
+    def edit_content_at(self, viewer, page_index: int, pt: fitz.Point) -> bool:
+        """Nhấp bằng công cụ «Sửa chữ & ảnh»: dòng chữ → hộp thoại sửa; ảnh → menu Thay / Xoá ảnh."""
+        from qtpdfpro.ui.content_edit_dialogs import EditTextLineDialog
+
+        target = self._content_target(page_index, pt)
+        if target is None:
+            self.message.emit(TOOL_BY_KEY["edit_content"].hint)
+            return False
+        _, _rect, kind, obj = target
+        if kind == "text":
+            dlg = EditTextLineDialog(obj, viewer)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return False
+            vals = dlg.values()
+            new_text = vals.pop("new_text")
+            return self._run_content_op(page_index, "Sửa dòng chữ",
+                                        lambda d: ce.replace_text_line(d, obj, new_text, **vals))
+        chosen = self._choose_image_action(viewer)
+        if chosen == "replace":
+            path, _ = QFileDialog.getOpenFileName(viewer, "Chọn ảnh thay thế", "",
+                                                  "Hình ảnh (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)")
+            if not path:
+                return False
+            data = Path(path).read_bytes()
+            return self._run_content_op(page_index, "Thay ảnh",
+                                        lambda d: ce.replace_image(d, page_index, obj.xref, data))
+        if chosen == "delete":
+            return self._run_content_op(page_index, "Xoá ảnh",
+                                        lambda d: ce.delete_image(d, page_index, obj.xref))
+        return False
+
+    def _choose_image_action(self, viewer) -> Optional[str]:
+        """Menu ảnh tại con trỏ → "replace" / "delete" / None (test thay hàm này)."""
+        menu = QMenu(viewer)
+        act_replace = menu.addAction("Thay ảnh khác…")
+        act_delete = menu.addAction("Xoá ảnh khỏi trang")
+        chosen = menu.exec(QCursor.pos())
+        return "replace" if chosen is act_replace else "delete" if chosen is act_delete else None
 
     def _done(self, page_index: int, text: str) -> None:
         self.documentChanged.emit(page_index)
@@ -1040,6 +1123,18 @@ class AnnotationController(QObject):
                     preview = None
             if preview != self._fill_hover:
                 self._fill_hover = preview
+                viewer.widget().update()
+            return
+        if self._tool == "edit_content":
+            hover = None
+            if page_index is not None and pt is not None:
+                try:
+                    hover = self._content_target(page_index, pt)
+                except Exception:  # xem trước không được làm hỏng thao tác chuột
+                    hover = None
+            box = (hover[0], hover[1], hover[2]) if hover else None
+            if box != self._content_hover:
+                self._content_hover = box
                 viewer.widget().update()
             return
         if self._tool not in ("select", "eraser"):

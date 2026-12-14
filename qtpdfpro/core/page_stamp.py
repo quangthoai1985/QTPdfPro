@@ -24,6 +24,7 @@ import fitz  # PyMuPDF
 
 from qtpdfpro.core.annotations import _FONT_FILES, _measure_font, _nfc, parse_color, system_font_dir
 from qtpdfpro.core.page_ops import parse_page_selection, save_pdf
+from qtpdfpro.core import stamp_layers
 from qtpdfpro.core.pdf_io import (
     PathLike,
     PdfToolError,
@@ -147,16 +148,20 @@ class _Label:
 class _TextStamps:
     """Tài liệu tạm: mỗi nhãn một trang vừa khít chữ, mọi trang dùng chung một phông Windows."""
 
-    def __init__(self, family: str, bold: bool, size: float, color: str, opacity: float = 1.0) -> None:
+    def __init__(self, family: str, bold: bool, size: float, color: str, opacity: float = 1.0,
+                 italic: bool = False) -> None:
         family = family if family in _FONT_FILES else "sans"
         self.font = _measure_font(family, bold)
         self.fontfile: Optional[str] = None
         self.fontname = _BUILTIN_FONTS[(family, bold)]
         d = system_font_dir()
-        fname = _FONT_FILES[family]["b" if bold else ""]
+        style = ("b" if bold else "") + ("i" if italic else "")
+        fname = _FONT_FILES[family][style]
         if d is not None and (d / fname).exists():
             self.fontfile = str(d / fname)
-            self.fontname = "QTVN" + family.capitalize() + ("B" if bold else "")
+            self.fontname = "QTVN" + family.capitalize() + style.upper()
+            if italic:
+                self.font = fitz.Font(fontfile=self.fontfile)
         self.size = float(size)
         self.rgb = parse_color(color, "#000000")
         self.opacity = max(0.02, min(1.0, float(opacity)))
@@ -200,8 +205,9 @@ class _TextStamps:
         shrink_font_tables(self.doc, self.font, "".join(self._cache))
 
     def place(self, page: fitz.Page, label: _Label, center: fitz.Point, angle: float = 0.0,
-              behind: bool = False) -> None:
-        """Đặt nhãn sao cho tâm khung chữ ở `center` (toạ độ trang đang hiển thị), xoay `angle` độ."""
+              behind: bool = False, oc: int = 0) -> None:
+        """Đặt nhãn sao cho tâm khung chữ ở `center` (toạ độ trang đang hiển thị), xoay `angle` độ;
+        `oc` = xref OCG gắn vào Form XObject (lớp nội dung để gỡ / cập nhật về sau — `stamp_layers`)."""
         w = label.width + 2 * label.pad_x
         h = label.height + 2 * label.pad_y
         t = math.radians(angle)
@@ -210,7 +216,7 @@ class _TextStamps:
         disp = fitz.Rect(center.x - bw / 2, center.y - bh / 2, center.x + bw / 2, center.y + bh / 2)
         page.show_pdf_page(
             disp * page.derotation_matrix, self.doc, label.pno,
-            overlay=not behind, rotate=angle + page.rotation,
+            overlay=not behind, rotate=angle + page.rotation, oc=oc,
         )
 
     def close(self) -> None:
@@ -288,6 +294,7 @@ def apply_watermark(doc: fitz.Document, opts: WatermarkOptions) -> int:
     _validate_watermark(opts)
     targets = parse_page_selection(opts.pages, doc.page_count)
     stamps = _TextStamps(opts.font_family, opts.bold, opts.font_size, opts.color, opts.opacity)
+    oc = stamp_layers.layer_ocg(doc, "watermark")
     try:
         label = stamps.add(opts.text.strip("\n"))
         stamps.finish()
@@ -305,7 +312,7 @@ def apply_watermark(doc: fitz.Document, opts: WatermarkOptions) -> int:
             else:
                 centers = [fitz.Point(rect.width / 2.0, rect.height / 2.0)]
             for c in centers:
-                stamps.place(page, label, c, opts.angle, opts.behind)
+                stamps.place(page, label, c, opts.angle, opts.behind, oc=oc)
     finally:
         stamps.close()
     return len(targets)

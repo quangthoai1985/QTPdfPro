@@ -162,9 +162,15 @@ class FunctionBar(QFrame):
         self.btn_next_page = self._icon_button("chevron-right", "Trang sau")
         self.zoom_combo = QComboBox()
         self.zoom_combo.setObjectName("zoomCombo")
-        self.zoom_combo.setToolTip("Mức thu phóng (Ctrl++ / Ctrl+- · Ctrl+1 vừa ngang · Ctrl+0 vừa trang)")
+        self.zoom_combo.setToolTip("Mức thu phóng (Ctrl++ / Ctrl+- · Ctrl+1 vừa ngang · Ctrl+0 vừa trang)"
+                                   " — chuột phải: chọn thu phóng mặc định khi mở PDF")
         for text, mode, pct in ZOOM_CHOICES:
             self.zoom_combo.addItem(text, (mode, pct))
+        # Chuột phải ô thu phóng: «Khi mở PDF: Vừa ngang / Vừa trang» (cùng QAction với ☰ → Cài đặt)
+        self.zoom_combo.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
+        for key in ("open_zoom_fit_width", "open_zoom_fit_page"):
+            if key in actions:
+                self.zoom_combo.addAction(actions[key])
         self.zoom_combo.setMinimumContentsLength(6)
         for w in (self.btn_pointer_select, self.btn_pointer_hand, self._separator(), self.btn_prev_page,
                   self.page_spin, self.total_page_lbl, self.btn_next_page, self.zoom_combo):

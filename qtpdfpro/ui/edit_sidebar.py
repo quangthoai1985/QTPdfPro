@@ -1,9 +1,10 @@
-"""Thanh sidebar «Chỉnh sửa» bên trái (lấy cảm hứng từ PdfCraft Edit panel).
+"""Thanh sidebar «Chỉnh sửa» bên trái (theo nhóm «Edit a PDF» của PdfCraft).
 
-Hiển thị khi thẻ «Chỉnh sửa» đang mở; cho phép thao tác nhanh trên trang hiện tại (Xoay trái/phải,
-Lật ngang, Lật dọc, Chèn/Nhân bản/Xoá trang, Cắt lề trang), Thêm nội dung (Văn bản, Chèn ảnh,
-Đầu trang & Chân trang, Đóng dấu nước, Liên kết, Đánh số Bates, Nền trang, Đính kèm tệp) và
-Tuỳ chọn khác (Ghép tệp PDF, Che thông tin nhạy cảm, Nén PDF, Điền & Ký biểu mẫu).
+Hiển thị khi thẻ «Chỉnh sửa» đang mở; cho phép thao tác nhanh trên trang hiện tại (Sửa chữ & ảnh có sẵn,
+Xoay trái/phải, Lật ngang, Lật dọc, Chèn trang trắng / từ tệp PDF khác, Thay / Nhân bản / Xoá / Đảo thứ tự trang,
+Nhãn trang, Cắt lề trang), Thêm nội dung (Văn bản, Chèn ảnh, Đầu trang & Chân trang, Đóng dấu nước, Liên kết,
+Đánh số Bates, Nền trang — đều có Thêm / Cập nhật / Gỡ bỏ —, Đính kèm tệp) và Tuỳ chọn khác (Ghép tệp PDF,
+Che thông tin nhạy cảm, Nén PDF, Điền & Ký biểu mẫu).
 """
 
 from __future__ import annotations
@@ -85,6 +86,11 @@ class EditSidebar(QFrame):
 
         # ── 1. CHỈNH SỬA TRANG ──
         blay.addWidget(self._section_label("CHỈNH SỬA TRANG"))
+        self.btn_edit_content = self._list_btn(
+            "tool:edit_content", "file-pen-line", "Sửa chữ && ảnh có sẵn", checkable_tool="edit_content"
+        )
+        self.btn_edit_content.setToolTip("Nhấp vào dòng chữ của trang để sửa · nhấp vào ảnh để thay / xoá (phím E)")
+        blay.addWidget(self.btn_edit_content)
 
         quick_grid = QGridLayout()
         quick_grid.setContentsMargins(0, 2, 0, 4)
@@ -110,6 +116,9 @@ class EditSidebar(QFrame):
         insert_menu.addAction("Chèn trang trắng (cùng kích thước)", lambda: self.actionTriggered.emit("page_insert_blank"))
         insert_menu.addAction("Chèn trang trắng theo khổ giấy (A4, A5…)…", lambda: self.actionTriggered.emit("page_insert_sized"))
         insert_menu.addAction("Tạo tệp PDF trắng mới (Ctrl+N)…", lambda: self.actionTriggered.emit("new_blank_pdf"))
+        insert_menu.addAction("Chèn trang từ tệp PDF khác…", lambda: self.actionTriggered.emit("page_insert_file"))
+        insert_menu.addAction("Thay trang bằng trang của tệp khác…", lambda: self.actionTriggered.emit("page_replace"))
+        insert_menu.addSeparator()
         insert_menu.addAction("Nhân bản trang hiện tại", lambda: self.actionTriggered.emit("page_duplicate"))
         insert_menu.addAction("Chèn trang PDF khác vào mặt trang này…", lambda: self.actionTriggered.emit("embed_pdf_pages"))
         insert_menu.addAction("Scan trang mới từ máy scan…", lambda: self.actionTriggered.emit("scan"))
@@ -140,10 +149,14 @@ class EditSidebar(QFrame):
 
         self.btn_organize = self._list_btn("organize", "layout-grid", "Sắp xếp && ghép trang")
         self.btn_page_size = self._list_btn("page_resize", "maximize", "Đổi khổ giấy (A4, A5…)…")
+        self.btn_reverse = self._list_btn("page_reverse", "arrow-down-up", "Đảo thứ tự trang")
+        self.btn_labels = self._list_btn("page_labels", "tag", "Nhãn trang (i, ii, 1, 2…)…")
         self.btn_scan = self._list_btn("scan", "scan-line", "Scan từ máy quét…")
         self.btn_crop_dialog = self._list_btn("crop_margins", "crop", "Cắt lề trang…")
         blay.addWidget(self.btn_organize)
         blay.addWidget(self.btn_page_size)
+        blay.addWidget(self.btn_reverse)
+        blay.addWidget(self.btn_labels)
         blay.addWidget(self.btn_scan)
         blay.addWidget(self.btn_crop_dialog)
 
@@ -161,6 +174,8 @@ class EditSidebar(QFrame):
             "Đầu && Chân trang",
             [
                 ("Thêm đầu trang && chân trang…", "header_footer"),
+                ("Cập nhật đầu trang && chân trang…", "header_footer_update"),
+                ("Gỡ đầu trang && chân trang", "header_footer_remove"),
                 ("Đánh số trang…", "page_numbers"),
             ],
         )
@@ -170,6 +185,8 @@ class EditSidebar(QFrame):
             "Đóng dấu nước",
             [
                 ("Đóng dấu nước trực tiếp vào tài liệu…", "watermark_inplace"),
+                ("Cập nhật dấu nước…", "watermark_update"),
+                ("Gỡ dấu nước", "watermark_remove"),
                 ("Xuất bản đóng dấu nước mới…", "watermark"),
             ],
         )
@@ -187,8 +204,27 @@ class EditSidebar(QFrame):
         mlay = QVBoxLayout(self.more_container)
         mlay.setContentsMargins(0, 0, 0, 0)
         mlay.setSpacing(2)
-        self.btn_bates = self._list_btn("bates_numbering", "hash", "Đánh số Bates…")
-        self.btn_background = self._list_btn("page_background", "palette", "Nền trang…")
+        self.btn_bates = self._menu_btn(
+            "bates_menu",
+            "hash",
+            "Đánh số Bates",
+            [
+                ("Đánh số Bates…", "bates_numbering"),
+                ("Cập nhật số Bates…", "bates_update"),
+                ("Gỡ số Bates", "bates_remove"),
+                ("Đánh số Bates nhiều tệp…", "bates_files"),
+            ],
+        )
+        self.btn_background = self._menu_btn(
+            "background_menu",
+            "palette",
+            "Nền trang",
+            [
+                ("Thêm nền trang…", "page_background"),
+                ("Cập nhật nền trang…", "background_update"),
+                ("Gỡ nền trang", "background_remove"),
+            ],
+        )
         self.btn_attach = self._list_btn("attach_file", "paperclip", "Đính kèm tệp…")
         mlay.addWidget(self.btn_bates)
         mlay.addWidget(self.btn_background)
@@ -325,7 +361,7 @@ class EditSidebar(QFrame):
         self.btn_more_toggle.setText("Thu gọn ▴" if expanded else "Mở rộng ▾")
 
     def sync_checked_tool(self, tool: Optional[str]) -> None:
-        """Đánh dấu nút công cụ tương tác đang chọn (`text`, `image`, `link`, `crop`, `redact`)."""
+        """Đánh dấu nút công cụ tương tác đang chọn (`edit_content`, `text`, `image`, `link`, `crop`, `redact`)."""
         for tkey, btns in self._tool_checkables.items():
             active = tool == tkey
             for btn in btns:

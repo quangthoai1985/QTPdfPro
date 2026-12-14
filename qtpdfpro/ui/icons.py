@@ -42,6 +42,8 @@ ICON_NAMES: tuple[str, ...] = (
     "trash-2", "layout-grid",
     # Máy scan & Tìm kiếm thông minh
     "scan-line", "chevron-up", "chevron-down", "eye", "sliders-horizontal", "image",
+    # Chỉnh sửa mở rộng (PdfCraft «Edit a PDF»): nhãn trang, đảo thứ tự trang
+    "tag", "arrow-down-up",
 )
 
 _DEFAULT_COLOR = "#E6E8EC"  # màu chữ giao diện Tối (`_DARK_TOKENS["text"]`)

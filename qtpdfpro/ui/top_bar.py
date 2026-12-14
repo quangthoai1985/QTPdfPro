@@ -129,6 +129,10 @@ class TopBar(QFrame):
         m.addSeparator()
         m.addAction(a["toggle_sidebar"])
         settings = m.addMenu("Cài đặt")
+        zoom = settings.addMenu("Thu phóng khi mở PDF")
+        for key in ("open_zoom_fit_width", "open_zoom_fit_page"):
+            zoom.addAction(a[key])
+        settings.addSeparator()
         for key in ("auto_check_updates", "auto_download_updates", "default_app"):
             settings.addAction(a[key])
         m.addSeparator()
