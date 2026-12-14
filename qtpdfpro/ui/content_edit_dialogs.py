@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from qtpdfpro.core import content_edit as ce
+from qtpdfpro.ui.font_picker import FontComboBox
 from qtpdfpro.ui.page_edit_dialogs import BatesDialog, _color_btn_style
 
 
@@ -49,7 +50,6 @@ def _buttons(dlg: QDialog, ok_text: str = "Áp dụng") -> QDialogButtonBox:
 class EditTextLineDialog(QDialog):
     """Sửa một dòng chữ có sẵn trên trang (nội dung, cỡ, màu, phông, đậm / nghiêng)."""
 
-    FAMILIES = (("serif", "Times New Roman"), ("sans", "Arial"), ("mono", "Courier New"))
 
     def __init__(self, line: ce.TextLine, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -60,7 +60,8 @@ class EditTextLineDialog(QDialog):
 
         root = QVBoxLayout(self)
         hint = QLabel(f"Phông gốc: <b>{line.font or '—'}</b> · {line.size:g} pt. "
-                      "Chữ mới đặt đúng chỗ dòng cũ, dùng phông Windows gần nhất. Để trống = xoá dòng.")
+                      "Chữ mới đặt đúng chỗ dòng cũ, bằng phông gốc nếu máy có cài (không thì phông gần nhất) — "
+                      "chọn được mọi phông Windows có đủ chữ tiếng Việt. Để trống = xoá dòng.")
         hint.setWordWrap(True)
         hint.setObjectName("dialogHint")
         root.addWidget(hint)
@@ -68,10 +69,7 @@ class EditTextLineDialog(QDialog):
         form = QFormLayout()
         self.ed_text = QLineEdit(line.text)
         self.ed_text.selectAll()
-        self.combo_family = QComboBox()
-        for key, label in self.FAMILIES:
-            self.combo_family.addItem(label, key)
-        self.combo_family.setCurrentIndex(max(0, self.combo_family.findData(line.family)))
+        self.combo_family = FontComboBox(family=line.family)
         self.spin_size = QDoubleSpinBox()
         self.spin_size.setRange(2.0, 300.0)
         self.spin_size.setDecimals(1)

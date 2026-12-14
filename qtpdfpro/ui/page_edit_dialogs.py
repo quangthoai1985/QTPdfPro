@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from qtpdfpro.core import page_edit as pe
 from qtpdfpro.core.page_edit import MM
 from qtpdfpro.core.page_stamp import POSITIONS
+from qtpdfpro.ui.font_picker import FontComboBox
 
 
 def _color_btn_style(hex_color: str) -> str:
@@ -95,10 +96,7 @@ class HeaderFooterDialog(QDialog):
         self.spin_size.setValue(10.0)
         self.spin_size.setSuffix(" pt")
 
-        self.combo_font = QComboBox()
-        self.combo_font.addItem("Times New Roman", "serif")
-        self.combo_font.addItem("Arial", "sans")
-        self.combo_font.addItem("Courier New", "mono")
+        self.combo_font = FontComboBox(family="serif")
 
         self.btn_color = QPushButton(self._color)
         self.btn_color.setStyleSheet(_color_btn_style(self._color))

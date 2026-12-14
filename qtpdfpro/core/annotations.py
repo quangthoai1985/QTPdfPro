@@ -28,6 +28,8 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Un
 
 import fitz  # PyMuPDF
 
+from qtpdfpro.core import system_fonts
+
 Point = Union[fitz.Point, Tuple[float, float]]
 RGB = Tuple[float, float, float]
 
@@ -107,16 +109,10 @@ APP_KIND_LABELS = {
     "pdfpage": ("📄", "Trang PDF nhúng"),
 }
 
-FONT_FAMILIES: List[Tuple[str, str]] = [
-    ("sans", "Arial"),
-    ("serif", "Times New Roman"),
-    ("mono", "Courier New"),
-]
-_FONT_FILES = {
-    "sans": {"": "arial.ttf", "b": "arialbd.ttf", "i": "ariali.ttf", "bi": "arialbi.ttf"},
-    "serif": {"": "times.ttf", "b": "timesbd.ttf", "i": "timesi.ttf", "bi": "timesbi.ttf"},
-    "mono": {"": "cour.ttf", "b": "courbd.ttf", "i": "couri.ttf", "bi": "courbi.ttf"},
-}
+# Ba họ phông quen thuộc (khoá cũ). `font_family` còn nhận mọi tên họ phông Windows đủ chữ Việt — xem
+# `core/system_fonts.py` (`vietnamese_families`, `resolve_face`).
+FONT_FAMILIES: List[Tuple[str, str]] = [(k, n) for k, n in system_fonts.ALIASES.items()]
+_FONT_FILES = system_fonts.ALIAS_FILES
 _CSS_GENERIC = {"sans": "sans-serif", "serif": "serif", "mono": "monospace"}
 _BUILTIN_MEASURE_FONT = {"sans": ("helv", "hebo"), "serif": ("tiro", "tibo"), "mono": ("cour", "cobo")}
 
@@ -139,7 +135,7 @@ class AnnotStyle:
     width: float = 1.5  # độ dày nét (pt)
     fill: Optional[str] = None  # màu nền khung / elip / hộp chữ
     font_size: float = 12.0
-    font_family: str = "sans"  # "sans" | "serif" | "mono"
+    font_family: str = "sans"  # "sans" | "serif" | "mono" | tên họ phông Windows (vd "Calibri")
     bold: bool = False
     italic: bool = False
     text_color: str = "#111827"  # màu chữ hộp chữ
@@ -314,49 +310,111 @@ def text_under_rects(page: fitz.Page, rects: Iterable[fitz.Rect], limit: int = 2
 @lru_cache(maxsize=1)
 def system_font_dir() -> Optional[Path]:
     """Thư mục phông Windows có Arial/Times New Roman (hoặc `QT_PDF_PRO_FONT_DIR`); None nếu không có."""
-    candidates = [os.environ.get("QT_PDF_PRO_FONT_DIR", "")]
-    candidates.append(str(Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"))
-    for c in candidates:
-        if c and (Path(c) / "arial.ttf").exists():
-            return Path(c)
-    return None
+    return system_fonts.windows_font_dir()
 
 
 @lru_cache(maxsize=1)
 def _font_archive() -> Optional[fitz.Archive]:
+    """Kho phông cho `insert_htmlbox` / `Story`: thư mục phông hệ thống + phông cài riêng của người dùng
+    (`@font-face` trỏ tới tên tệp)."""
+    dirs = []
     d = system_font_dir()
-    return fitz.Archive(str(d)) if d else None
+    if d is not None:
+        dirs.append(d)
+    for extra in system_fonts.font_dirs():
+        if all(extra.resolve() != x.resolve() for x in dirs):
+            dirs.append(extra)
+    if not dirs:
+        return None
+    arch = fitz.Archive(str(dirs[0]))
+    for extra in dirs[1:]:
+        arch.add(str(extra))
+    return arch
 
 
 def _face_key(bold: bool, italic: bool) -> str:
     return ("b" if bold else "") + ("i" if italic else "")
 
 
+def _family_or_default(family: str) -> str:
+    """Họ phông dùng được (đã cài) hoặc `sans` (Arial)."""
+    family = system_fonts.alias_key(family or "sans")
+    if family in _FONT_FILES:
+        return family
+    return family if system_fonts.family_faces(family) else "sans"
+
+
 def _font_css(family: str) -> str:
-    family = family if family in _FONT_FILES else "sans"
-    d = system_font_dir()
-    if d is None:
-        return f"body {{font-family: {_CSS_GENERIC[family]};}} "
+    family = _family_or_default(family)
+    faces = system_fonts.family_faces(family)
+    if not faces:
+        generic = _CSS_GENERIC.get(family, "sans-serif")
+        return f"body {{font-family: {generic};}} "
     rules = []
-    for face, fname in _FONT_FILES[family].items():
-        if (d / fname).exists():
-            weight = "bold" if "b" in face else "normal"
-            style = "italic" if "i" in face else "normal"
-            rules.append(
-                f"@font-face {{font-family: QTVN; src: url({fname}); font-weight: {weight}; font-style: {style};}}"
-            )
+    for key in ("", "b", "i", "bi"):
+        # Họ thiếu kiểu (vd Tahoma không có nghiêng) → khai kiểu đó bằng tệp gần nhất để vẫn đúng họ phông
+        face = system_fonts.resolve_face(family, "b" in key, "i" in key)
+        if face is None:
+            continue
+        weight = "bold" if "b" in key else "normal"
+        style = "italic" if "i" in key else "normal"
+        rules.append(
+            f"@font-face {{font-family: QTVN; src: url({Path(face.path).name}); font-weight: {weight}; "
+            f"font-style: {style};}}"
+        )
     return " ".join(rules) + " body {font-family: QTVN;} "
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=64)
 def _measure_font(family: str, bold: bool) -> fitz.Font:
-    family = family if family in _FONT_FILES else "sans"
-    d = system_font_dir()
-    if d is not None:
-        fname = _FONT_FILES[family]["b" if bold else ""]
-        if (d / fname).exists():
-            return fitz.Font(fontfile=str(d / fname))
-    return fitz.Font(_BUILTIN_MEASURE_FONT[family][1 if bold else 0])
+    family = _family_or_default(family)
+    face = system_fonts.resolve_face(family, bold, False)
+    if face is not None:
+        try:
+            return fitz.Font(fontfile=face.path)
+        except Exception:
+            pass
+    builtin = _BUILTIN_MEASURE_FONT.get(family, _BUILTIN_MEASURE_FONT["sans"])
+    return fitz.Font(builtin[1 if bold else 0])
+
+
+_TM_RE = re.compile(rb"(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) Tm")
+_RG_RE = re.compile(rb"(?<![\w.])(-?[\d.]+ -?[\d.]+ -?[\d.]+) rg")
+FAKE_ITALIC_SHEAR = 0.21  # ≈ 12°
+FAKE_BOLD_WIDTH = 0.035  # độ dày viền chữ giả đậm, theo cỡ chữ
+
+
+def _fake_style_flags(family: str, bold: bool, italic: bool) -> Tuple[bool, bool]:
+    """(giả đậm?, giả nghiêng?) — họ phông không có kiểu được yêu cầu."""
+    face = system_fonts.resolve_face(_family_or_default(family), bold, italic)
+    return (face.fake_bold, face.fake_italic) if face is not None else (False, False)
+
+
+def _apply_fake_styles(doc: fitz.Document, fake_bold: bool, fake_italic: bool, font_size: float) -> None:
+    """Giả lập đậm / nghiêng trên chữ do `insert_htmlbox` vẽ (MuPDF không tự làm với `@font-face`):
+    đậm = tô thêm viền cùng màu (`2 Tr`), nghiêng = trượt ma trận chữ `Tm`."""
+    if not (fake_bold or fake_italic):
+        return
+    for xref in range(1, doc.xref_length()):
+        try:
+            if not doc.xref_is_stream(xref):
+                continue
+            data = doc.xref_stream(xref)
+        except Exception:
+            continue
+        if not data or b"BT" not in data or b"Tf" not in data:
+            continue
+        if fake_italic:
+            def shear(m: "re.Match[bytes]") -> bytes:
+                a, b, c, d, e, f = (float(x) for x in m.groups())
+                k = FAKE_ITALIC_SHEAR
+                vals = (a, b, c + k * a, d + k * b, e, f)
+                return (" ".join(f"{v:.5g}" for v in vals) + " Tm").encode("ascii")
+            data = _TM_RE.sub(shear, data)
+        if fake_bold:
+            data = _RG_RE.sub(lambda m: m.group(1) + b" rg " + m.group(1) + b" RG", data)
+            data = data.replace(b"BT\n", f"BT\n2 Tr {font_size * FAKE_BOLD_WIDTH:.3f} w\n".encode("ascii"))
+        doc.update_stream(xref, data)
 
 
 def _html_paragraphs(text: str, cls: str = "") -> str:
@@ -418,6 +476,8 @@ def build_text_box_appearance(
             fitz.Rect(pad, pad, width - pad, height - pad + 1.0), body, css=css,
             archive=_font_archive(), scale_low=1,
         )
+        _apply_fake_styles(page.parent, *_fake_style_flags(style.font_family, style.bold, style.italic),
+                           style.font_size)
 
     return _new_appearance_doc(width, height, draw), width, height
 
@@ -459,6 +519,8 @@ def build_stamp_appearance(
         page.insert_htmlbox(
             fitz.Rect(6.0, top, width - 6.0, height), body, css=css, archive=_font_archive(), scale_low=1
         )
+        if _fake_style_flags(style.font_family, True, False)[0]:  # dòng nhãn in đậm; dòng ngày thường
+            _apply_fake_styles(page.parent, True, False, fs * 0.7)
 
     return _new_appearance_doc(width, height, draw), width, height
 

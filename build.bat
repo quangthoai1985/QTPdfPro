@@ -18,6 +18,9 @@ python -m PyInstaller ^
     --add-data "qtpdfpro\ui\assets\fonts;qtpdfpro\ui\assets\fonts" ^
     --add-data "qtpdfpro\ui\assets\icons;qtpdfpro\ui\assets\icons" ^
     --add-data "qtpdfpro\ui\assets\whats_new.json;qtpdfpro\ui\assets" ^
+    --hidden-import fontTools.ttLib.tables._n_a_m_e ^
+    --hidden-import fontTools.ttLib.tables.O_S_2f_2 ^
+    --hidden-import fontTools.ttLib.tables._h_e_a_d ^
     --exclude-module tkinter ^
     --exclude-module matplotlib ^
     --exclude-module scipy ^

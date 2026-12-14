@@ -23,6 +23,7 @@ from typing import List, Optional, Tuple
 import fitz  # PyMuPDF
 
 from qtpdfpro.core.annotations import _FONT_FILES, _measure_font, _nfc, parse_color, system_font_dir
+from qtpdfpro.core import system_fonts
 from qtpdfpro.core.page_ops import parse_page_selection, save_pdf
 from qtpdfpro.core import stamp_layers
 from qtpdfpro.core.pdf_io import (
@@ -150,18 +151,24 @@ class _TextStamps:
 
     def __init__(self, family: str, bold: bool, size: float, color: str, opacity: float = 1.0,
                  italic: bool = False) -> None:
-        family = family if family in _FONT_FILES else "sans"
-        self.font = _measure_font(family, bold)
+        family = system_fonts.alias_key(family or "sans")
+        face = system_fonts.resolve_face(family, bold, italic)
+        if face is None and family not in _FONT_FILES:
+            family = "sans"  # họ phông chưa cài trên máy này → Arial
+            face = system_fonts.resolve_face(family, bold, italic)
         self.fontfile: Optional[str] = None
-        self.fontname = _BUILTIN_FONTS[(family, bold)]
-        d = system_font_dir()
-        style = ("b" if bold else "") + ("i" if italic else "")
-        fname = _FONT_FILES[family][style]
-        if d is not None and (d / fname).exists():
-            self.fontfile = str(d / fname)
-            self.fontname = "QTVN" + family.capitalize() + style.upper()
-            if italic:
-                self.font = fitz.Font(fontfile=self.fontfile)
+        self.fake_bold = False  # họ không có kiểu đậm / nghiêng → tô viền chữ / nghiêng hình học
+        self.fake_italic = False
+        if face is not None:
+            self.fontfile = face.path
+            self.font = fitz.Font(fontfile=face.path)
+            stem = re.sub(r"[^A-Za-z0-9]", "", Path(face.path).stem)[:24] or "F"
+            self.fontname = "QTVN" + stem
+            self.fake_bold, self.fake_italic = face.fake_bold, face.fake_italic
+        else:  # không có thư mục phông Windows: phông dựng sẵn của PDF (không đủ chữ Việt)
+            builtin = family if family in _FONT_FILES else "sans"
+            self.font = _measure_font(builtin, bold)
+            self.fontname = _BUILTIN_FONTS[(builtin, bold)]
         self.size = float(size)
         self.rgb = parse_color(color, "#000000")
         self.opacity = max(0.02, min(1.0, float(opacity)))
@@ -183,10 +190,15 @@ class _TextStamps:
         for i, (line, lw) in enumerate(zip(lines, widths)):
             if not line.strip():
                 continue
+            pos = fitz.Point(pad_x + (width - lw) / 2.0, pad_y + asc * fs + i * step)
+            extra = {}
+            if self.fake_bold:  # tô thêm viền cùng màu ≈ chữ đậm
+                extra.update(render_mode=2, border_width=0.035, fill=self.rgb, stroke_opacity=self.opacity)
+            if self.fake_italic:  # nghiêng 12° quanh chân chữ
+                extra["morph"] = (pos, fitz.Matrix(1, 0, 0.21, 1, 0, 0))
             page.insert_text(
-                (pad_x + (width - lw) / 2.0, pad_y + asc * fs + i * step), line,
-                fontsize=fs, fontname=self.fontname, fontfile=self.fontfile, color=self.rgb,
-                fill_opacity=self.opacity,
+                pos, line, fontsize=fs, fontname=self.fontname, fontfile=self.fontfile, color=self.rgb,
+                fill_opacity=self.opacity, **extra,
             )
         label = _Label(page.number, width, height, pad_x, pad_y)
         self._cache[text] = label

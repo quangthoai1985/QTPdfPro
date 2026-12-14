@@ -15,13 +15,15 @@ from typing import List
 import fitz  # PyMuPDF
 
 from qtpdfpro.core import content_edit as ce
-from qtpdfpro.core import page_edit, page_ops, stamp_layers
+from qtpdfpro.core import page_edit, page_ops, stamp_layers, system_fonts
 from qtpdfpro.core.pdf_io import PdfToolError, ToolResult, open_pdf
 
 CONTENT_COMMANDS = (
     "header-footer", "bates", "background", "remove-stamp", "insert-pages", "replace-pages", "reverse",
-    "labels", "edit-text", "images",
+    "labels", "edit-text", "images", "fonts",
 )
+FONT_HELP = "Phông: serif (Times New Roman), sans (Arial), mono (Courier New) hoặc tên họ phông Windows, vd \"Calibri\" (xem lệnh fonts)"
+
 
 _TITLES = {
     "header_footer": "Đã đóng đầu trang & chân trang", "bates": "Đã đánh số Bates", "background": "Đã đặt nền trang",
@@ -43,7 +45,7 @@ def add_content_commands(sub) -> None:
     for slot in ("top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"):
         p.add_argument(f"--{slot}", default="", help=f"Nội dung ô {slot}")
     p.add_argument("--size", type=float, default=10.0, help="Cỡ chữ (pt, mặc định 10)")
-    p.add_argument("--font", default="serif", choices=["serif", "sans"], help="serif = Times New Roman, sans = Arial")
+    p.add_argument("--font", default="serif", help="Phông: serif (Times New Roman), sans (Arial), mono (Courier New) hoặc tên họ phông Windows, vd \"Calibri\" (xem lệnh fonts)")
     p.add_argument("--color", default="#111827", help="Màu chữ")
     p.add_argument("--margin", type=float, default=12.0, help="Cách mép trên / dưới (mm)")
     p.add_argument("--skip-first", action="store_true", help="Bỏ trang đầu")
@@ -112,6 +114,7 @@ def add_content_commands(sub) -> None:
     p.add_argument("--replace", dest="replacement", required=True, help="Chữ thay cho cụm từ (rỗng = xoá cụm từ)")
     p.add_argument("--size", type=float, help="Cỡ chữ mới (mặc định giữ cỡ cũ)")
     p.add_argument("--color", help="Màu chữ mới (mặc định giữ màu cũ)")
+    p.add_argument("--font", help="Phông mới (mặc định: phông gốc nếu máy có cài, không thì Arial / Times / Courier)")
     p.add_argument("--all", action="store_true", help="Thay mọi dòng chứa cụm từ trên trang")
 
     p = sub.add_parser("images", help="Liệt kê / thay / xoá ảnh có sẵn trên trang")
@@ -122,6 +125,13 @@ def add_content_commands(sub) -> None:
     g.add_argument("--replace", type=int, metavar="XREF", help="Thay ảnh có xref này")
     g.add_argument("--delete", type=int, metavar="XREF", help="Xoá ảnh có xref này")
     p.add_argument("--with", dest="image", help="Tệp ảnh mới (cho --replace)")
+
+    p = sub.add_parser("fonts", help="Liệt kê phông Windows dùng được cho chữ tiếng Việt (hộp chữ, chữ điền, sửa chữ…)")
+    p.add_argument("--all", action="store_true", help="Liệt kê cả phông thiếu chữ tiếng Việt")
+    p.add_argument("--refresh", action="store_true", help="Quét lại thư mục phông (bỏ qua lưu đệm)")
+    p.add_argument("--check", metavar="HỌ_PHÔNG", help="Kiểm tra một họ phông: tệp dùng cho từng kiểu, ký tự thiếu")
+    p.add_argument("--text", default="", help="Chữ cần kiểm tra cùng --check")
+    p.add_argument("--json", action="store_true", help="In kết quả dạng JSON")
 
 
 def _print_result(res: ToolResult, as_json: bool, extra: str = "") -> None:
@@ -137,7 +147,48 @@ def _print_result(res: ToolResult, as_json: bool, extra: str = "") -> None:
         print(f"  - {extra}")
 
 
+def _run_fonts(args: argparse.Namespace) -> int:
+    fams = system_fonts.families(refresh=args.refresh)
+    if args.check:
+        key = system_fonts.alias_key(args.check)
+        faces = {}
+        for k in ("", "b", "i", "bi"):
+            face = system_fonts.resolve_face(key, "b" in k, "i" in k)
+            if face is not None:
+                faces[k or "regular"] = {"file": face.path, "fake_bold": face.fake_bold,
+                                         "fake_italic": face.fake_italic}
+        if not faces:
+            print(f"Lỗi: Không có phông «{args.check}» trên máy này.", file=sys.stderr)
+            return 1
+        missing = system_fonts.missing_characters(key, args.text) if args.text else ""
+        fam = fams.get(system_fonts.display_name(key))
+        info = {"family": system_fonts.display_name(key), "key": key,
+                "vietnamese": bool(fam.vietnamese) if fam else True, "faces": faces, "missing": missing}
+        if args.json:
+            print(json.dumps(info, ensure_ascii=False, indent=2))
+        else:
+            print(f"{info['family']} (khoá «{key}») — {'đủ' if info['vietnamese'] else 'THIẾU'} chữ tiếng Việt")
+            for k, v in faces.items():
+                fake = " (giả đậm)" if v["fake_bold"] else ""
+                fake += " (giả nghiêng)" if v["fake_italic"] else ""
+                print(f"  - {k}: {v['file']}{fake}")
+            if args.text:
+                print(f"  - Ký tự thiếu: {missing or 'không'}")
+        return 0
+    items = system_fonts.font_list(only_vietnamese=not args.all)
+    if args.json:
+        print(json.dumps(items, ensure_ascii=False, indent=2))
+    else:
+        styles = {"": "Thường", "b": "Đậm", "i": "Nghiêng", "bi": "Đậm nghiêng"}
+        for it in items:
+            mark = "" if it["vietnamese"] else "  [thiếu chữ Việt]"
+            print(f"{it['family']}  ({', '.join(styles[k] for k in it['styles'])}){mark}")
+        print(f"— {len(items)} họ phông")
+    return 0
+
+
 def _replace_lines(doc: fitz.Document, args: argparse.Namespace) -> int:
+    system_fonts.families()  # để nhận ra phông gốc của dòng chữ nếu máy có cài
     if not 1 <= args.page <= doc.page_count:
         raise ce.ContentEditError(f"Trang {args.page} nằm ngoài tài liệu (1–{doc.page_count}).")
     page = doc[args.page - 1]
@@ -152,7 +203,7 @@ def _replace_lines(doc: fitz.Document, args: argparse.Namespace) -> int:
             continue
         seen.append(line.bbox.y0)
         ce.replace_text_line(doc, line, line.text.replace(args.find, args.replacement),
-                             size=args.size, color=args.color)
+                             size=args.size, color=args.color, family=args.font or None)
         done += 1
         if not args.all:
             break
@@ -164,6 +215,8 @@ def _replace_lines(doc: fitz.Document, args: argparse.Namespace) -> int:
 def run_content_command(args: argparse.Namespace) -> int:
     force = bool(getattr(args, "force", False))
     cmd = args.command
+    if cmd == "fonts":
+        return _run_fonts(args)
     try:
         if cmd == "bates":
             opts = dict(prefix=args.prefix, suffix=args.suffix, digits=args.digits, position=args.position,

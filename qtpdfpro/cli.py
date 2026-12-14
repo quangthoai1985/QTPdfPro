@@ -1083,7 +1083,8 @@ def _add_office_commands(sub) -> None:
     p_wm.add_argument("--opacity", type=float, default=0.2, help="Độ đậm 0.02–1 (mặc định 0.2)")
     p_wm.add_argument("--angle", type=float, default=45.0, help="Góc xoay (độ, mặc định 45)")
     p_wm.add_argument("--color", default="#DC2626", help="Màu: #RRGGBB hoặc do, xanh, den…")
-    p_wm.add_argument("--font", default="sans", choices=["sans", "serif"], help="sans = Arial, serif = Times New Roman")
+    p_wm.add_argument("--font", default="sans", help="sans = Arial, serif = Times New Roman, mono = Courier New "
+                      "hoặc tên họ phông Windows (xem lệnh fonts)")
     p_wm.add_argument("--no-bold", action="store_true", help="Chữ thường (mặc định chữ đậm)")
     p_wm.add_argument("--tile", action="store_true", help="Lát gạch kín trang (mặc định: một dấu giữa trang)")
     p_wm.add_argument("--behind", action="store_true", help="Đặt dưới nội dung trang")
@@ -1097,7 +1098,8 @@ def _add_office_commands(sub) -> None:
     p_num.add_argument("--start", type=int, help="Số của trang đầu tiên trong phạm vi (mặc định 1)")
     p_num.add_argument("--skip-first", action="store_true", default=None, help="Không in số lên trang đầu")
     p_num.add_argument("--size", type=float, help="Cỡ chữ (pt, mặc định 12)")
-    p_num.add_argument("--font", choices=["serif", "sans"], help="serif = Times New Roman (mặc định), sans = Arial")
+    p_num.add_argument("--font", help="serif = Times New Roman (mặc định), sans = Arial hoặc tên họ phông Windows "
+                       "(xem lệnh fonts)")
     p_num.add_argument("--bold", action="store_true", default=None, help="Chữ đậm")
     p_num.add_argument("--color", help="Màu chữ (mặc định đen)")
     p_num.add_argument("--margin", type=float, help="Cách mép trên/dưới (mm, mặc định 10)")

@@ -63,6 +63,7 @@ from qtpdfpro.core import page_edit as pe
 from qtpdfpro.core.edit_session import EditSession
 from qtpdfpro.core.reader import PDFDocumentReader
 from qtpdfpro.ui import icons
+from qtpdfpro.ui.font_picker import FontComboBox
 
 MARKUP_TOOLS = ("highlight", "underline", "strikeout", "squiggly")
 INK_TOOLS = ("pen", "marker")
@@ -1347,12 +1348,8 @@ class EditToolbar(QFrame):
         self.font_box = QWidget()
         fl = QHBoxLayout(self.font_box)
         fl.setContentsMargins(0, 0, 0, 0)
-        self.font_combo = QComboBox()
-        for key, name in an.FONT_FAMILIES:
-            self.font_combo.addItem(name, key)
-        self.font_combo.currentIndexChanged.connect(
-            lambda _i: self._set_style(font_family=self.font_combo.currentData())
-        )
+        self.font_combo = FontComboBox()
+        self.font_combo.familyChanged.connect(lambda fam: self._set_style(font_family=fam))
         self.size_spin = QDoubleSpinBox()
         self.size_spin.setRange(6, 96)
         self.size_spin.setDecimals(0)
@@ -1557,13 +1554,12 @@ class EditToolbar(QFrame):
         self.color_box.setVisible(not signing and not is_image_mode and not is_redact)
         self.opacity_box.setVisible(tool not in FILL_TOOLS and not img_selected and not is_redact)
         self.font_box.setVisible(tool in ("text", "stamp") + FILL_TEXT_TOOLS + tuple(FILL_MARK_TOOLS))
-        self.font_combo.setVisible(tool in ("text",) + FILL_TEXT_TOOLS)
+        self.font_combo.setVisible(tool in ("text", "stamp") + FILL_TEXT_TOOLS)
         self.bold_btn.setVisible(tool in ("text",) + FILL_TEXT_TOOLS)
         self.size_spin.setToolTip("Cỡ dấu (khi không có ô vuông)" if tool in FILL_MARK_TOOLS else
                                   "Cỡ chữ (khi bắt dòng chấm thì theo cỡ chữ in quanh đó)" if tool in FILL_TEXT_TOOLS
                                   else "Cỡ chữ")
-        idx = self.font_combo.findData(style.font_family)
-        self.font_combo.setCurrentIndex(max(0, idx))
+        self.font_combo.set_family(style.font_family)
         self.size_spin.setValue(style.font_size)
         self.bold_btn.setChecked(style.bold)
         self.fill_chk.setVisible(tool in ("rect", "ellipse", "text"))

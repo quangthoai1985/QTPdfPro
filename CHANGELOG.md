@@ -7,6 +7,18 @@
 
 ## [Chưa phát hành]
 
+### 2026-12-14 (chiều) — Chọn mọi phông Windows có đủ chữ tiếng Việt
+- **Lõi `core/system_fonts.py`** (không Qt): quét `%WINDIR%\Fonts` + phông cài riêng `%LOCALAPPDATA%\Microsoft\Windows\Fonts` (hoặc chỉ `QT_PDF_PRO_FONT_DIR`), đọc tên họ (nameID 1 — nhóm Thường/Đậm/Nghiêng/Đậm nghiêng như Word), kiểu, độ đậm `usWeightClass`, quyền nhúng `fsType`, và kiểm đủ 134 chữ cái tiếng Việt có dấu bằng bộ đọc `cmap` thô định dạng 4/12 (`_cmap_has_all`, nhanh hơn `getBestCmap` hàng chục lần, khớp 100% trên 162 tệp thử). Lưu đệm `<dữ liệu>/font_cache.json` theo (kích thước, mtime); quét một lần mỗi tiến trình (~1,9 giây cho ~1.300 tệp lần đầu, ~0,5 giây khi có đệm). Máy phát triển: 500 họ phông đủ chữ Việt (Calibri, Cambria, Segoe UI, Tahoma, Roboto, các bộ SVN-/UTM…).
+  - `resolve_face(họ, đậm, nghiêng)`: họ thiếu kiểu → dùng kiểu gần nhất + **giả lập** đậm (tô viền chữ `2 Tr`) / nghiêng (trượt ma trận chữ 12°) — cả chữ đóng (`_TextStamps`) lẫn hộp chữ/dấu đóng dựng bằng `insert_htmlbox` (`annotations._apply_fake_styles`, vì MuPDF không tự giả lập với `@font-face`).
+  - `family_for_pdf_font`: «Sửa chữ & ảnh có sẵn» giữ đúng phông gốc nếu máy có cài (`Calibri-Bold` → Calibri), không thì Arial / Times / Courier như trước.
+  - Khoá cũ `sans`/`serif`/`mono` giữ nguyên (kiểu dáng đã lưu, JSON CLI); họ khác dùng chính tên họ. Họ chưa cài trên máy → tự lùi về Arial.
+- **Giao diện `ui/font_picker.py`**: `FontComboBox` — Arial / Times New Roman / Courier New đứng đầu, sau đó mọi phông đủ chữ Việt; mỗi mục vẽ bằng chính phông đó (delegate — chỉ vẽ mục đang hiện), gõ để tìm (khớp một phần); danh mục quét ở luồng nền (`FontCatalog`), trong lúc chờ vẫn chọn được 3 phông quen. Thay ô phông ở: thanh kiểu dáng hộp chữ / chữ điền / **dấu đóng** (mới hiện ô phông), hộp thoại sửa dòng chữ, đầu & chân trang, dấu nước, đánh số trang.
+- **CLI**: lệnh mới `fonts [--all] [--json] [--refresh] [--check HỌ --text "…"]`; `--font` của `watermark`, `number`, `header-footer` nhận tên họ phông bất kỳ; `edit-text --font`.
+- **Đóng gói**: `build.bat` thêm `--hidden-import` 3 bảng fontTools nạp động (`_n_a_m_e`, `O_S_2f_2`, `_h_e_a_d`).
+- **Test**: `tests/test_system_fonts.py` (8 bài, quét thư mục phông tạm chép từ Windows).
+- **Lỗi gặp & cách xử lý**: (1) `TTFont.getBestCmap` dựng tên glyph cho mọi mã → quét 5,5 giây, chạy nền thì tranh GIL làm luồng giao diện chậm hàng chục giây → tự đọc `cmap` thô; (2) gán `FontRole` cho ~500 mục `QComboBox` làm Qt nạp mọi phông khi dựng bố cục → mở một tệp PDF chậm thêm 12 giây → vẽ phông xem trước trong delegate; (3) fontTools in hàng trăm cảnh báo dấu thời gian khi quét → hạ mức log trong lúc quét.
+- **Còn dở**: chữ ký «Gõ tên» vẫn chỉ dùng bộ phông viết tay riêng (`SCRIPT_FONTS`); chưa chạy thử trên bản `.exe` đóng gói.
+
 ### 2026-12-14 — Học mục «Edit» của PdfCraft: sửa chữ & ảnh có sẵn, Cập nhật/Gỡ dấu, thao tác trang mới, tuỳ chọn thu phóng khi mở PDF
 - **Khảo sát** `crates/engine/src/catalog.rs` của PdfCraft (nhóm «edit» + phần trang của «organize») → bổ sung những gì app còn thiếu:
   - **Sửa chữ & ảnh có sẵn trên trang (`core/content_edit.py`, công cụ `edit_content` phím `E`, nút «Sửa chữ && ảnh» thẻ Chỉnh sửa + đầu bảng Chỉnh sửa bên trái)**: rê chuột hiện khung nét đứt (xanh = dòng chữ, tím = ảnh); nhấp dòng chữ → `EditTextLineDialog` (nội dung, phông Arial/Times/Courier, cỡ, đậm/nghiêng, màu; để trống = xoá dòng) → `replace_text_line` xoá đúng chữ của dòng bằng `apply_redactions` (giữ ảnh, nét vẽ; khung che thu 40% giữa chiều cao để không ăn dòng kề) rồi đặt chữ mới cùng chân chữ/lề trái bằng `_TextStamps` (phông Windows nhúng tập con, đủ tiếng Việt; phông TCVN3 tự đổi sang Unicode). Từ chối dòng không nằm ngang và trang còn vùng che chưa áp dụng. Nhấp ảnh → menu «Thay ảnh khác…» / «Xoá ảnh khỏi trang» (`replace_image`, `delete_image`). Hoàn tác/Làm lại qua `EditSession.run_doc_operation`.
@@ -17,14 +29,14 @@
 - **Tuỳ chọn «Thu phóng khi mở PDF»: Vừa ngang / Vừa trang** (thiết lập `default_zoom_mode` có sẵn nhưng trước đây không có chỗ chỉnh): ☰ → Cài đặt → «Thu phóng khi mở PDF», hoặc chuột phải ô thu phóng trên thanh chức năng; lưu vào `settings.json`, áp ngay cho tab đang xem và mọi tệp mở sau đó (`MainWindow.set_default_open_zoom`, lệnh `open_zoom_fit_width`/`open_zoom_fit_page`).
 - **Test**: `tests/test_content_edit.py` (11 bài: lớp dấu thêm/cập nhật/gỡ kể cả trang xoay, nền ảnh dưới chữ, chèn/thay/đảo trang, nhãn trang, sửa dòng chữ giữ dòng kề, thay/xoá ảnh, Bates nhiều tệp, toàn bộ lệnh CLI, giao diện: thu phóng khi mở, công cụ sửa chữ & ảnh, thao tác bảng Chỉnh sửa có Hoàn tác + lưu).
 - **Lỗi gặp & cách xử lý**: (1) `page.replace_image` của PyMuPDF để lại bản ảnh trùng nội dung trong tài nguyên trang và `get_image_info` báo nhầm xref đó → `delete_image` xoá mọi ảnh của trang trùng dữ liệu; (2) `QMenu.exec` gán đè ở lớp không có tác dụng trong test (menu thật hiện và chờ) → tách `_choose_image_action` để test thay.
-- **Còn dở**: chọn phông chữ mới chỉ có 3 họ (Arial, Times New Roman, Courier New) cho hộp chữ / chữ điền / sửa chữ — PdfCraft cũng hạn chế; có thể mở rộng ra mọi phông Windows đủ chữ Việt. Chưa làm «Set page boxes» (MediaBox/TrimBox…) của PdfCraft.
+- **Còn dở**: ~~chọn phông chữ mới chỉ có 3 họ~~ (xong cùng ngày — mục trên). Chưa làm «Set page boxes» (MediaBox/TrimBox…) của PdfCraft.
 
 ### Việc còn dở / Ưu tiên kế tiếp cho Agent phiên sau (cập nhật 2026-11-17)
 1. ~~**Phát hành**~~ — đã phát hành **v1.7.0** ngày 2026-11-17.
 2. ~~**Hoàn thiện công cụ «Chọn chữ»**~~ — xong 2026-11-08 tối. Còn: Ctrl+A lần hai = cả tài liệu, chọn liền qua trang ở chế độ xem một trang.
 3. **Kiểm thử engine NĐ30 trên văn bản thật** (PDF ký số VGCA, PDF xuất từ phần mềm quản lý văn bản, PDF in từ LibreOffice): chạy `python -m qtpdfpro.cli convert <tệp> --mode nd30 --verify-layout` (hoặc `cli batch <thư mục> --verify-layout`) và xử lý các trường hợp «Lệch nhỏ».
 4. **Lộ trình** (`docs/DE_XUAT_TINH_NANG.md`): **Xem 2 trang song song**, ~~**V1**~~ (xong v1.4.0), **V2** thông báo «Đã lưu», phần còn lại của **A3** (dấu nước ảnh), **A6** giai đoạn 2 (điền AcroForm); sau đó **B1** (áp công cụ trên tab có Hoàn tác), **B2** (so sánh 2 PDF), **V5** (trang quản lý mô-đun), **B4** (ký số USB token, v2.0). OCR: thử thêm bản scan mờ / nghiêng / có bảng, dựng bảng Word từ trang scan. In thử 1 trang ra giấy trên máy in thật khi người dùng đồng ý.
-   - «Chỉnh sửa PDF» mở rộng: ~~đổi cỡ hộp chữ/hình bằng tay nắm~~ (xong v1.7.0), sửa kiểu dáng chú thích đã có, sao chép/dán đối tượng (`Ctrl+C`/`Ctrl+V`), ~~sửa chữ gốc trên trang PDF~~ (xong 2026-12-14, từng dòng), chọn phông bất kỳ của Windows, dấu đóng có ảnh chữ ký.
+   - «Chỉnh sửa PDF» mở rộng: ~~đổi cỡ hộp chữ/hình bằng tay nắm~~ (xong v1.7.0), sửa kiểu dáng chú thích đã có, sao chép/dán đối tượng (`Ctrl+C`/`Ctrl+V`), ~~sửa chữ gốc trên trang PDF~~ (xong 2026-12-14, từng dòng), ~~chọn phông bất kỳ của Windows~~ (xong 2026-12-14), dấu đóng có ảnh chữ ký.
 5. Tuỳ chọn: chuyển hàng loạt song song bằng nhiều tiến trình (`ProcessPoolExecutor`, cần `multiprocessing.freeze_support()` cho bản PyInstaller); ký số (code signing) bộ cài để SmartScreen không cảnh báo.
 
 ---

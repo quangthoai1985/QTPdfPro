@@ -27,6 +27,7 @@ from qtpdfpro.core import stamp_layers
 from qtpdfpro.core.font_resolver import convert_tcvn3_to_unicode, detect_font_encoding, strip_subset_prefix
 from qtpdfpro.core.page_ops import PageOpsError, parse_page_selection
 from qtpdfpro.core.page_stamp import _TextStamps, _run_on_file
+from qtpdfpro.core import system_fonts
 from qtpdfpro.core.pdf_io import PathLike, PdfToolError, ToolResult, open_pdf
 
 __all__ = [
@@ -256,7 +257,7 @@ class TextLine:
     origin: fitz.Point  # chân chữ của ký tự đầu (trang chưa xoay)
     size: float
     font: str
-    family: str  # "serif" | "sans" | "mono"
+    family: str  # "serif" | "sans" | "mono" | tên họ phông Windows đã cài trùng phông gốc (vd "Calibri")
     bold: bool
     italic: bool
     color: str  # "#RRGGBB"
@@ -265,6 +266,11 @@ class TextLine:
 
 
 def _family_of(font: str) -> str:
+    """Họ phông để viết lại dòng chữ: phông Windows đã cài trùng tên phông gốc (khi danh mục phông đã quét —
+    `system_fonts.families()`), ngược lại Arial / Times New Roman / Courier New gần nhất."""
+    installed = system_fonts.family_for_pdf_font(font)
+    if installed:
+        return installed
     name = strip_subset_prefix(font).lower()
     if any(k in name for k in ("courier", "mono", "consol")):
         return "mono"
@@ -352,7 +358,7 @@ def replace_text_line(
     """Thay dòng chữ `line` bằng `new_text` (rỗng = xoá dòng). Trả khung chữ mới (trang chưa xoay) hoặc None.
 
     Chữ cũ bị xoá bằng redaction chỉ-chữ (ảnh & nét vẽ giữ nguyên) trên khung đã thu hẹp theo chiều dọc để không
-    đụng dòng kề; chữ mới đặt cùng chân chữ / mép trái, phông Windows (Times / Arial / Courier) nhúng tập con —
+    đụng dòng kề; chữ mới đặt cùng chân chữ / mép trái, phông Windows (`family`: khoá hoặc tên họ phông) nhúng tập con —
     vẫn tìm kiếm & sao chép được."""
     if not 0 <= line.page_index < doc.page_count:
         raise ContentEditError("Trang của dòng chữ không còn trong tài liệu.")

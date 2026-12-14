@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 
 from qtpdfpro.core import compress, page_stamp, pdf_security
 from qtpdfpro.core.page_ops import parse_page_selection
+from qtpdfpro.ui.font_picker import FontComboBox
 from qtpdfpro.core.pdf_io import (
     PdfToolError,
     ToolResult,
@@ -54,7 +55,6 @@ WATERMARK_PRESETS = ["BẢN SAO", "MẬT", "TÀI LIỆU NỘI BỘ", "DỰ THẢ
                      "BẢN SAO\nKHÔNG CÓ GIÁ TRỊ PHÁP LÝ"]
 COLOR_CHOICES = [("Đỏ", "#DC2626"), ("Xám", "#6B7280"), ("Xanh dương", "#1D4ED8"), ("Xanh lá", "#15803D"),
                  ("Cam", "#EA580C"), ("Đen", "#000000")]
-FONT_CHOICES = [("Times New Roman", "serif"), ("Arial", "sans")]
 
 
 class _ToolWorker(QThread):
@@ -481,7 +481,7 @@ class WatermarkDialog(PdfToolDialog):
         for text in WATERMARK_PRESETS:
             self.preset_combo.addItem(text.replace("\n", " / "), userData=text)
         self.preset_combo.currentIndexChanged.connect(self._apply_preset)
-        self.font_combo = _combo(FONT_CHOICES, "sans")
+        self.font_combo = FontComboBox(family="sans")
         self.bold_check = QCheckBox("Đậm")
         self.bold_check.setChecked(True)
         font_row = QHBoxLayout()
@@ -514,7 +514,8 @@ class WatermarkDialog(PdfToolDialog):
         self.text_edit.textChanged.connect(self.schedule_preview)
         for w in (self.size_spin, self.opacity_spin, self.angle_spin):
             w.valueChanged.connect(self.schedule_preview)
-        for c in (self.font_combo, self.color_combo, self.layout_combo):
+        self.font_combo.familyChanged.connect(self.schedule_preview)
+        for c in (self.color_combo, self.layout_combo):
             c.currentIndexChanged.connect(self.schedule_preview)
         self.bold_check.toggled.connect(self.schedule_preview)
         self.behind_check.toggled.connect(self.schedule_preview)
@@ -600,7 +601,7 @@ class PageNumberDialog(PdfToolDialog):
 
         box2 = QGroupBox("Kiểu chữ && lề")
         form2 = QFormLayout(box2)
-        self.font_combo = _combo(FONT_CHOICES, "serif")
+        self.font_combo = FontComboBox(family="serif")
         self.bold_check = QCheckBox("Đậm")
         font_row = QHBoxLayout()
         font_row.addWidget(self.font_combo, 1)
@@ -618,7 +619,7 @@ class PageNumberDialog(PdfToolDialog):
         self.position_combo.currentIndexChanged.connect(self._on_position_changed)
         for w in (self.start_spin, self.size_spin, self.margin_spin, self.side_spin):
             w.valueChanged.connect(self.schedule_preview)
-        self.font_combo.currentIndexChanged.connect(self.schedule_preview)
+        self.font_combo.familyChanged.connect(self.schedule_preview)
         for chk in (self.bold_check, self.skip_first_check):
             chk.toggled.connect(self.schedule_preview)
         self.pages_edit.textChanged.connect(self.schedule_preview)
@@ -640,7 +641,7 @@ class PageNumberDialog(PdfToolDialog):
         self.position_combo.setCurrentIndex(max(0, self.position_combo.findData(o.position)))
         self.start_spin.setValue(int(o.start))
         self.skip_first_check.setChecked(bool(o.skip_first))
-        self.font_combo.setCurrentIndex(max(0, self.font_combo.findData(o.font_family)))
+        self.font_combo.set_family(o.font_family or "serif")
         self.bold_check.setChecked(bool(o.bold))
         self.size_spin.setValue(int(round(o.font_size)))
         self.margin_spin.setValue(int(round(o.margin_mm)))
